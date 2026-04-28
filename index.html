@@ -1,0 +1,247 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>Algebra Mastery: Dual Modes</title>
+    <style>
+        body { margin: 0; background: #020617; color: #f8fafc; font-family: 'Segoe UI', sans-serif; overflow: hidden; display: flex; flex-direction: column; align-items: center; }
+        canvas { background: #0f172a; border-bottom: 5px solid #3b82f6; cursor: none; display: none;}
+        .hud { width: 100%; max-width: 900px; display: none; justify-content: space-between; padding: 15px; font-size: 1.2rem; background: #1e293b; }
+        .expression-container { width: 100%; background: #0f172a; padding: 20px; text-align: center; border-top: 2px solid #334155; min-height: 60px; display: none; }
+        #expression-display { font-size: 1.8rem; font-family: 'Cambria', serif; color: #60a5fa; }
+        #goal-display { font-size: 1.2rem; color: #fbbf24; margin-bottom: 10px; }
+        
+        /* Menu Styles */
+        #menu { text-align: center; margin-top: 100px; }
+        .btn { padding: 20px 40px; margin: 10px; font-size: 1.5rem; cursor: pointer; background: #3b82f6; color: white; border: none; border-radius: 10px; transition: 0.3s; }
+        .btn:hover { background: #2563eb; transform: scale(1.05); }
+        .lives { color: #ef4444; }
+        #msg { position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%); background: #1e293b; border: 4px solid #3b82f6; padding: 40px; text-align: center; display: none; z-index: 10; border-radius: 20px; }
+    </style>
+</head>
+<body>
+
+<div id="menu">
+    <h1>Algebra Mastery</h1>
+    <p>Select Your Challenge:</p>
+    <button class="btn" onclick="startGame('endless')">Mode 1: Endless Simplifier</button><br>
+    <button class="btn" onclick="startGame('target')">Mode 2: Reach the Target</button>
+</div>
+
+<div class="hud" id="hud">
+    <div>Lives: <span id="lives" class="lives">❤❤❤❤❤</span></div>
+    <div><span id="target-label" style="color:#fbbf24; font-weight:bold;"></span></div>
+    <div>Score: <span id="score">0</span></div>
+</div>
+
+<canvas id="gameCanvas"></canvas>
+
+<div class="expression-container" id="exp-con">
+    <div id="goal-display"></div>
+    <div style="font-size: 0.8rem; color: #94a3b8;">CURRENT EXPRESSION:</div>
+    <div id="expression-display">0</div>
+</div>
+
+<div id="msg">
+    <h1 id="msg-title">GAME OVER</h1>
+    <p id="msg-body"></p>
+    <button onclick="location.reload()" style="padding: 10px 25px; background: #3b82f6; color: white; border: none; border-radius: 5px; cursor: pointer;">Return to Menu</button>
+</div>
+
+<script>
+const canvas = document.getElementById('gameCanvas');
+const ctx = canvas.getContext('2d');
+let gameMode = ''; // 'endless' or 'target'
+let gameActive = false;
+let score = 0;
+let lives = 5;
+let catchesInRound = 0;
+let baseSpeed = 3.5;
+
+const inventory = { 'x2': 0, 'xy': 0, 'x': 0, 'y': 0, 'const': 0 };
+const goal = { 'x2': 0, 'xy': 0, 'x': 0, 'y': 0, 'const': 0 };
+
+const categories = [
+    { id: 'x2', label: 'x²', match: ['x²', '-x²', '2x²', '-3x²'] },
+    { id: 'xy', label: 'xy', match: ['xy', 'yx', '-2xy', '3yx'] },
+    { id: 'x', label: 'x', match: ['x', '-x', '5x', '-3x'] },
+    { id: 'y', label: 'y', match: ['y', '-y', '2y', '-4y'] },
+    { id: 'const', label: 'Constant', match: ['5', '-3', '10', '-1'] }
+];
+
+let currentTargetCat = categories[0];
+let items = [];
+const player = { x: 0, w: 140, h: 30 };
+
+function startGame(mode) {
+    gameMode = mode;
+    document.getElementById('menu').style.display = 'none';
+    document.getElementById('hud').style.display = 'flex';
+    document.getElementById('exp-con').style.display = 'block';
+    canvas.style.display = 'block';
+    canvas.width = window.innerWidth;
+    canvas.height = window.innerHeight - 250;
+    player.x = canvas.width / 2;
+    gameActive = true;
+
+    if (gameMode === 'target') {
+        generateGoal();
+    } else {
+        shiftTarget();
+    }
+    
+    spawnItem();
+    draw();
+}
+
+function generateGoal() {
+    // Generate a random target expression for High Ability learners
+    categories.forEach(c => {
+        if (Math.random() > 0.4) {
+            goal[c.id] = Math.floor(Math.random() * 10) - 4;
+        }
+    });
+    // Ensure goal isn't empty
+    if (Object.values(goal).every(v => v === 0)) goal['x'] = 5;
+    
+    document.getElementById('goal-display').innerHTML = "GOAL: " + formatExpression(goal);
+    document.getElementById('target-label').innerText = "Reach the Goal!";
+}
+
+function formatExpression(dict) {
+    let parts = [];
+    const order = ['x2', 'xy', 'x', 'y', 'const'];
+    order.forEach(key => {
+        let val = dict[key];
+        if (val === 0) return;
+        let label = key === 'x2' ? 'x²' : (key === 'const' ? '' : key);
+        let sign = val > 0 ? (parts.length > 0 ? ' + ' : '') : (parts.length > 0 ? ' - ' : '-');
+        let absVal = Math.abs(val);
+        let displayVal = (absVal === 1 && label !== '') ? '' : absVal;
+        parts.push(`${sign}${displayVal}${label}`);
+    });
+    return parts.length > 0 ? parts.join('') : "0";
+}
+
+function updateUI() {
+    document.getElementById('expression-display').innerHTML = formatExpression(inventory);
+    document.getElementById('score').innerText = score;
+    document.getElementById('lives').innerText = "❤".repeat(Math.max(0, lives));
+    
+    if (gameMode === 'target') {
+        if (JSON.stringify(inventory) === JSON.stringify(goal)) {
+            victory();
+        }
+    }
+}
+
+function spawnItem() {
+    if (!gameActive) return;
+
+    // Logic: 60% chance to spawn a "useful" item
+    let category;
+    if (gameMode === 'endless') {
+        category = Math.random() > 0.4 ? currentTargetCat : categories[Math.floor(Math.random() * categories.length)];
+    } else {
+        // Target mode: Spawn items from categories in the goal
+        category = categories[Math.floor(Math.random() * categories.length)];
+    }
+
+    const termText = category.match[Math.floor(Math.random() * category.match.length)];
+    let value = extractValue(termText, category.id);
+
+    items.push({
+        x: Math.random() * (canvas.width - 100) + 50,
+        y: -50,
+        text: termText,
+        val: value,
+        catId: category.id,
+        speed: baseSpeed + (score/200)
+    });
+
+    setTimeout(spawnItem, Math.max(500, 1500 - (score * 5)));
+}
+
+function extractValue(text, id) {
+    if (id === 'const') return parseFloat(text);
+    let n = text.replace(/[a-z²]/g, '');
+    if (n === '' || n === '+') return 1;
+    if (n === '-') return -1;
+    return parseFloat(n);
+}
+
+function shiftTarget() {
+    catchesInRound = 0;
+    currentTargetCat = categories[Math.floor(Math.random() * categories.length)];
+    document.getElementById('target-label').innerText = "CATCH: " + currentTargetCat.label;
+}
+
+function victory() {
+    gameActive = false;
+    document.getElementById('msg').style.display = "block";
+    document.getElementById('msg-title').innerText = "TARGET REACHED!";
+    document.getElementById('msg-body').innerText = "You successfully simplified the expression to match the goal.";
+}
+
+function gameOver() {
+    gameActive = false;
+    document.getElementById('msg').style.display = "block";
+    document.getElementById('msg-title').innerText = "GAME OVER";
+    document.getElementById('msg-body').innerText = "The expression became too complex to handle.";
+}
+
+window.addEventListener('mousemove', e => player.x = e.clientX - player.w / 2);
+
+function draw() {
+    if (!gameActive) return;
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+    // Player
+    ctx.fillStyle = '#3b82f6';
+    ctx.fillRect(player.x, canvas.height - 40, player.w, player.h);
+    
+    for (let i = items.length - 1; i >= 0; i--) {
+        let it = items[i];
+        it.y += it.speed;
+
+        ctx.fillStyle = "white";
+        ctx.font = "bold 22px serif";
+        ctx.fillText(it.text, it.x, it.y);
+
+        if (it.y > canvas.height - 50 && it.y < canvas.height - 10 && it.x > player.x && it.x < player.x + player.w) {
+            if (gameMode === 'endless') {
+                if (it.catId === currentTargetCat.id) {
+                    inventory[it.catId] += it.val;
+                    score += 10;
+                    catchesInRound++;
+                    if (catchesInRound >= 5) shiftTarget();
+                } else {
+                    lives--;
+                }
+            } else {
+                // Target Mode: Any catch updates the sum. Wrong categories cost lives.
+                inventory[it.catId] += it.val;
+                score += 5;
+                // If they catch something not even in the goal
+                if (goal[it.catId] === 0 && it.val !== 0) {
+                    lives--;
+                }
+            }
+            if (lives <= 0) gameOver();
+            items.splice(i, 1);
+            updateUI();
+        } else if (it.y > canvas.height) {
+            // In endless, missing the target item costs a life
+            if (gameMode === 'endless' && it.catId === currentTargetCat.id) {
+                lives--;
+                if (lives <= 0) gameOver();
+            }
+            items.splice(i, 1);
+            updateUI();
+        }
+    }
+    requestAnimationFrame(draw);
+}
+</script>
+</body>
+</html>
